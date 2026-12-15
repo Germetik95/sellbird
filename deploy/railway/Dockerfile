@@ -18,7 +18,7 @@ ENV PYTHONUNBUFFERED=1 \
     SELLBIRD_HOME=/data
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates tini util-linux \
+    curl ca-certificates tini util-linux libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
