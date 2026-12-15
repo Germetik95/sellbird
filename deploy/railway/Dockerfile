@@ -38,6 +38,12 @@ RUN groupadd --gid 1000 sellbird \
 
 # Code is root-owned and read-only to the app; everything writable is in /data.
 COPY sellbird/ sellbird/
+# The dashboard's fetches use credentials:'omit', so the Caddy gate cookie never
+# reached /api and every call got the login redirect ("Offline"). Send it
+# same-origin; Caddy strips Cookie before the dashboard. Fails the build if
+# upstream changes these lines.
+RUN test "$(grep -c "credentials: 'omit'" sellbird/web/auth.js)" = 2 \
+    && sed -i "s/credentials: 'omit'/credentials: 'same-origin'/" sellbird/web/auth.js
 # Defaults the entrypoint copies into /data on first boot (never overwrites).
 COPY prompts/ defaults/prompts/
 COPY skills/ defaults/skills/
