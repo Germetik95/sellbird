@@ -1,0 +1,18 @@
+# BuildKit uses this instead of the root .dockerignore when building
+# deploy/railway/Dockerfile. Same rule: only what the image COPYs, never user
+# data, credentials, git history or environments.
+**
+!requirements.txt
+!sellbird.yaml
+!.env.example
+!sellbird/
+!sellbird/**
+!prompts/
+!prompts/**
+!skills/
+!skills/**
+!deploy/railway/
+!deploy/railway/**
+deploy/railway/.env.railway.example
+**/__pycache__
+**/*.pyc

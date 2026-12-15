@@ -1,0 +1,75 @@
+# Front door for the Sellbird dashboard on Railway.
+#
+# The dashboard stays loopback-only and token-protected (upstream, untouched).
+# Caddy adds a login in front of it. Basic auth can't guard the API itself,
+# because the dashboard's own JS sends `Authorization: Bearer <token>` on every
+# call. So basic auth guards one path, /__gate/login, which sets an HttpOnly
+# cookie; every other path needs that cookie.
+#
+# Env (checked by entrypoint.sh): PORT, DASHBOARD_BASIC_AUTH_USER,
+# DASHBOARD_BASIC_AUTH_HASH (bcrypt), SELLBIRD_GATE_SECRET (hex, generated
+# on first boot if unset), SELLBIRD_GATE_MAX_AGE (seconds).
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# Railway's edge terminates TLS; it never sees our cookie/headers logged.
+		trusted_proxies static private_ranges
+	}
+}
+
+:{$PORT} {
+	# No access log: it would record Authorization and Cookie headers.
+
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	# Railway healthcheck. Unauthenticated, says nothing about the app.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle /__gate/login {
+		basic_auth {
+			{$DASHBOARD_BASIC_AUTH_USER} {$DASHBOARD_BASIC_AUTH_HASH}
+		}
+		header Set-Cookie "sb_gate={$SELLBIRD_GATE_SECRET}; Path=/; Max-Age={$SELLBIRD_GATE_MAX_AGE}; Secure; HttpOnly; SameSite=Strict"
+		header Cache-Control "no-store"
+		respond "Signed in. Now open the dashboard unlock link (https://<this host>/#token=...)." 200
+	}
+
+	handle /__gate/logout {
+		header Set-Cookie "sb_gate=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict"
+		respond "Signed out." 200
+	}
+
+	@gated header_regexp gate Cookie (^|;\s*)sb_gate={$SELLBIRD_GATE_SECRET}(;|$)
+	handle @gated {
+		# The dashboard checks Host is loopback and Origin == http://<Host>.
+		# Rewrite Origin only for our own public origin, so a foreign Origin
+		# still reaches the dashboard unchanged and is refused there.
+		@ownOrigin expression `{http.request.header.Origin} == "https://" + {http.request.host}`
+		request_header @ownOrigin Origin "http://127.0.0.1:5555"
+
+		reverse_proxy 127.0.0.1:5555 {
+			header_up Host 127.0.0.1:5555
+			# The gate cookie is ours; the dashboard never reads cookies.
+			header_up -Cookie
+			header_up -X-Forwarded-For
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+		}
+	}
+
+	# Not signed in at the gate.
+	handle {
+		redir * /__gate/login 302
+	}
+}

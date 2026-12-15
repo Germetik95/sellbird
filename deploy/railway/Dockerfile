@@ -1,0 +1,67 @@
+# Sellbird on Railway. Build context: repo root (see railway.json).
+# Based on the upstream Dockerfile; differences:
+#  - SELLBIRD_HOME=/data (the Railway volume), defaults shipped in /app/defaults
+#  - Caddy in front of the loopback-only dashboard (deploy/railway/Caddyfile)
+#  - tini + entrypoint.sh supervise dashboard, Caddy, optional heartbeat/backup
+#  - Chromium optional (WITH_CHROMIUM=0 slims the image)
+ARG CADDY_VERSION=2.11.9
+FROM caddy:${CADDY_VERSION} AS caddy
+
+FROM python:3.12-slim
+
+ARG WITH_CHROMIUM=1
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    SELLBIRD_HOME=/data
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates tini util-linux \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt boto3 \
+    && if [ "$WITH_CHROMIUM" = "1" ]; then playwright install --with-deps chromium; fi \
+    && rm -rf /var/lib/apt/lists/* /root/.cache
+
+RUN groupadd --gid 1000 sellbird \
+    && useradd --create-home --uid 1000 --gid 1000 sellbird \
+    && mkdir -p /ms-playwright /data \
+    && chown -R sellbird:sellbird /ms-playwright /data
+
+# Code is root-owned and read-only to the app; everything writable is in /data.
+COPY sellbird/ sellbird/
+# Defaults the entrypoint copies into /data on first boot (never overwrites).
+COPY prompts/ defaults/prompts/
+COPY skills/ defaults/skills/
+COPY sellbird.yaml .env.example defaults/
+COPY deploy/railway/ deploy/railway/
+# config.load_env() looks for .env next to the code, not in SELLBIRD_HOME.
+RUN ln -s /data/.env /app/.env && chmod +x deploy/railway/entrypoint.sh
+
+USER sellbird
+ENV PATH="/home/sellbird/.local/bin:${PATH}"
+RUN installer="$(mktemp)" \
+    && curl -fsSL https://claude.ai/install.sh -o "$installer" \
+    && bash "$installer" \
+    && rm "$installer" \
+    && python -c "from sellbird.claude_runtime import check_cli; print(check_cli())" \
+    && PORT=8080 DASHBOARD_BASIC_AUTH_USER=build DASHBOARD_BASIC_AUTH_HASH='$2a$14$9Bn6.SEKCklXEZ6qOfmjsewjt2CyD4HJhTWdEyBlQlXbth9JTFSOy' \
+       SELLBIRD_GATE_SECRET=00000000000000000000000000000000 SELLBIRD_GATE_MAX_AGE=1 \
+       caddy validate --config /app/deploy/railway/Caddyfile --adapter caddyfile
+
+# Root, so the entrypoint can chown the Railway volume; it then drops every
+# process to `sellbird`.
+USER root
+
+# Railway uses railway.json's healthcheckPath; this is for plain Docker.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT}/healthz" || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/deploy/railway/entrypoint.sh"]
