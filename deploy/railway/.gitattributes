@@ -1,0 +1,2 @@
+# Copied into a Linux image; CRLF breaks the entrypoint shebang on Windows clones.
+* text eol=lf
