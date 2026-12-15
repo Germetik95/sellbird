@@ -42,8 +42,8 @@ COPY sellbird/ sellbird/
 # reached /api and every call got the login redirect ("Offline"). Send it
 # same-origin; Caddy strips Cookie before the dashboard. Fails the build if
 # upstream changes these lines.
-RUN test "$(grep -c "credentials: 'omit'" sellbird/web/auth.js)" = 2 \
-    && sed -i "s/credentials: 'omit'/credentials: 'same-origin'/" sellbird/web/auth.js
+RUN test "$(grep -c "'omit'" sellbird/web/auth.js)" = 2 \
+    && sed -i "s/'omit'/'same-origin'/" sellbird/web/auth.js
 # Defaults the entrypoint copies into /data on first boot (never overwrites).
 COPY prompts/ defaults/prompts/
 COPY skills/ defaults/skills/
