@@ -15,6 +15,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PYTHONPATH=/app \
     SELLBIRD_HOME=/data
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
