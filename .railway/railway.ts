@@ -6,7 +6,7 @@
 // SQLite + files on one volume: never raise replicas above 1.
 import { defineRailway, project, service, github, volume, preserve } from "railway/iac";
 
-const FORK = "OWNER/sellbird"; // set once the fork exists
+const FORK = "Germetik95/sellbird"; // set once the fork exists
 const BRANCH = "deploy/railway";
 
 export default defineRailway(() => {
