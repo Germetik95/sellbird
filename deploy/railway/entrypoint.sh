@@ -15,8 +15,11 @@ die() { echo "[entrypoint] FATAL: $*" >&2; exit 64; }
 log() { echo "[entrypoint] $*"; }
 
 # ── 1. Required configuration (names only, never values) ──
-if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${ANTHROPIC_API_KEY:-}" ]]; then
-  die "set CLAUDE_CODE_OAUTH_TOKEN (Claude subscription) or ANTHROPIC_API_KEY."
+: "${CLAUDE_CONFIG_DIR:=/data/.claude}"
+export CLAUDE_CONFIG_DIR
+if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "${ANTHROPIC_API_KEY:-}" \
+      && ! -s "$CLAUDE_CONFIG_DIR/.credentials.json" ]]; then
+  die "no Claude login: set CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token') or ANTHROPIC_API_KEY, or run 'claude login' once over railway ssh."
 fi
 if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -n "${ANTHROPIC_API_KEY:-}" ]]; then
   die "set only one of CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY."
@@ -49,6 +52,8 @@ for f in "$APP"/defaults/prompts/*.md "$APP"/defaults/skills/*.md; do
   seed "${f#"$APP"/defaults/}"
 done
 "${RUN_AS[@]}" mkdir -p "$SELLBIRD_HOME/data"
+"${RUN_AS[@]}" mkdir -p "$CLAUDE_CONFIG_DIR"
+chmod 700 "$CLAUDE_CONFIG_DIR"
 # config.load_env() reads /app/.env (it searches next to the code); the image
 # links that to $SELLBIRD_HOME/.env. Create it so the link never dangles.
 if [[ ! -e "$SELLBIRD_HOME/.env" ]]; then

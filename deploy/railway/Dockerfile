@@ -16,7 +16,9 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PYTHONPATH=/app \
-    SELLBIRD_HOME=/data
+    SELLBIRD_HOME=/data \
+    CLAUDE_CONFIG_DIR=/data/.claude \
+    DISABLE_AUTOUPDATER=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates tini util-linux libatomic1 \
@@ -52,13 +54,26 @@ COPY deploy/railway/ deploy/railway/
 # config.load_env() looks for .env next to the code, not in SELLBIRD_HOME.
 RUN ln -s /data/.env /app/.env && chmod +x deploy/railway/entrypoint.sh
 
-USER sellbird
-ENV PATH="/home/sellbird/.local/bin:${PATH}"
+# Claude Code CLI: installed with the official installer, then the binary is
+# moved to /opt/claude (root-owned, same for every user). /usr/local/bin/claude
+# and /usr/local/bin/sellbird are as-sellbird.sh, so `railway ssh` shells work
+# as root and still run everything as `sellbird` against /data.
+# Claude's config and login live in CLAUDE_CONFIG_DIR=/data/.claude (volume).
 RUN installer="$(mktemp)" \
     && curl -fsSL https://claude.ai/install.sh -o "$installer" \
-    && bash "$installer" \
-    && rm "$installer" \
+    && HOME=/tmp/claude-install bash "$installer" \
+    && mkdir -p /opt/claude/bin \
+    && cp "$(readlink -f /tmp/claude-install/.local/bin/claude)" /opt/claude/bin/claude \
+    && chmod 755 /opt/claude/bin/claude \
+    && rm -rf "$installer" /tmp/claude-install \
+    && chmod 755 deploy/railway/as-sellbird.sh \
+    && ln -s /app/deploy/railway/as-sellbird.sh /usr/local/bin/claude \
+    && ln -s /app/deploy/railway/as-sellbird.sh /usr/local/bin/sellbird
+
+USER sellbird
+RUN mkdir -p /tmp/cfg && CLAUDE_CONFIG_DIR=/tmp/cfg claude --version \
     && python -c "from sellbird.claude_runtime import check_cli; print(check_cli())" \
+    && rm -rf /tmp/cfg \
     && PORT=8080 DASHBOARD_BASIC_AUTH_USER=build DASHBOARD_BASIC_AUTH_HASH='$2a$14$9Bn6.SEKCklXEZ6qOfmjsewjt2CyD4HJhTWdEyBlQlXbth9JTFSOy' \
        SELLBIRD_GATE_SECRET=00000000000000000000000000000000 SELLBIRD_GATE_MAX_AGE=1 \
        caddy validate --config /app/deploy/railway/Caddyfile --adapter caddyfile
